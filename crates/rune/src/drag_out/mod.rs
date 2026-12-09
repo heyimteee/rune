@@ -101,7 +101,9 @@ impl DragItem {
         }
     }
 
-    /// Plain text. Without it, a file's path is offered as text.
+    /// Plain text. Without it, macOS offers no text for a file drag: a pure file drag carries
+    /// only file URLs, never the bare path as `public.utf8-plain-text`. Windows still offers the
+    /// first file's path as text when no text is set.
     pub fn text(mut self, text: impl Into<String>) -> Self {
         self.text = Some(text.into());
         self
@@ -537,9 +539,45 @@ fn picture(item: &DragItem, snapshot: Option<DragImage>) -> Option<DragImage> {
     }
 }
 
-/// The path offered as text when a file drag has no text of its own.
+/// The path offered as text when a file drag has no text of its own (Windows' text fallback,
+/// and the path handed to `NSWorkspace` for a macOS drag icon).
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 fn path_text(path: &Path) -> String { path.to_string_lossy().into_owned() }
+
+/// How macOS represents one dragging item: as the file's `NSURL` passed directly as the
+/// `NSPasteboardWriting` object, or as a hand-built `NSPasteboardItem`.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PasteboardWriterKind {
+    /// `NSDraggingItem::initWithPasteboardWriter` gets the `Retained<NSURL>` itself. AppKit
+    /// then writes the canonical file-reference URL, bridges the file's content UTI and the
+    /// legacy filename list, and issues a sandbox read extension to the receiving app, which
+    /// sandboxed and Mac Catalyst targets (WhatsApp, Messages, Notes, Telegram) require.
+    FileUrl,
+    /// A hand-built `NSPasteboardItem` carrying PNG data, plain text and/or custom MIME data,
+    /// or file URL strings when custom data replaces `public.file-url` / `public.url`.
+    Item,
+}
+
+/// Which writers a macOS drag needs, in dragging-item order: one per file, plus one pasteboard
+/// item for PNG/text/custom payloads when any is present.
+///
+/// Pure file drags are `NSURL` writers only — in particular no bare file path is attached as
+/// `NSPasteboardTypeString`, which poisoned sandboxed targets that read the path as text.
+/// Mixed drags keep every file an `NSURL` writer and carry the extra payload on one trailing
+/// item. When custom data overrides `public.file-url` / `public.url`
+/// (`custom_overrides_file_url`), an `NSURL` writer would re-emit the overridden types, so the
+/// files themselves become pasteboard items with the payload riding on the first, as before.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+pub(crate) fn macos_writer_plan(file_count: usize, has_png: bool, has_text: bool, has_custom: bool, custom_overrides_file_url: bool) -> Vec<PasteboardWriterKind> {
+    use PasteboardWriterKind::{FileUrl, Item};
+    let has_payload = has_png || has_text || has_custom || custom_overrides_file_url;
+    if file_count == 0 { return if has_payload { vec![Item] } else { Vec::new() }; }
+    if custom_overrides_file_url { return vec![Item; file_count]; }
+    let mut plan = vec![FileUrl; file_count];
+    if has_payload { plan.push(Item); }
+    plan
+}
 
 #[cfg(test)]
 mod tests;
