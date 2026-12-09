@@ -34,6 +34,42 @@ fn a_drag_offers_copy_unless_told_otherwise() {
 }
 
 #[test]
+fn macos_writer_plan_uses_an_nsurl_writer_for_every_pure_file() {
+    use PasteboardWriterKind::FileUrl;
+    // Pure file drags carry no pasteboard item at all: no bare path is offered as
+    // `public.utf8-plain-text`, and each file is its own `NSURL` writer so AppKit can
+    // issue a sandbox read extension to sandboxed / Catalyst drop targets.
+    assert_eq!(macos_writer_plan(1, false, false, false, false), [FileUrl]);
+    assert_eq!(macos_writer_plan(3, false, false, false, false), [FileUrl, FileUrl, FileUrl]);
+    assert!(macos_writer_plan(2, false, false, false, false).iter().all(|k| *k == FileUrl));
+}
+
+#[test]
+fn macos_writer_plan_keeps_text_png_and_custom_on_a_pasteboard_item() {
+    use PasteboardWriterKind::{FileUrl, Item};
+    // Text-only, PNG-only and custom-only drags are a single pasteboard item.
+    assert_eq!(macos_writer_plan(0, false, true, false, false), [Item]);
+    assert_eq!(macos_writer_plan(0, true, false, false, false), [Item]);
+    assert_eq!(macos_writer_plan(0, false, false, true, false), [Item]);
+    // Mixed drags keep every file an `NSURL` writer and add one item for the payload.
+    assert_eq!(macos_writer_plan(1, false, true, false, false), [FileUrl, Item]);
+    assert_eq!(macos_writer_plan(2, true, false, false, false), [FileUrl, FileUrl, Item]);
+    assert_eq!(macos_writer_plan(1, false, false, true, false), [FileUrl, Item]);
+    assert_eq!(macos_writer_plan(0, false, false, false, false), [] as [PasteboardWriterKind; 0]);
+}
+
+#[test]
+fn macos_writer_plan_honours_a_custom_file_url_override() {
+    use PasteboardWriterKind::Item;
+    // Custom data replacing `public.file-url` / `public.url` must not ride beside an
+    // `NSURL` writer (which re-emits those types): the files become pasteboard items,
+    // with the extra payload on the first, as before the `NSURL` change.
+    assert_eq!(macos_writer_plan(1, false, false, true, true), [Item]);
+    assert_eq!(macos_writer_plan(2, true, true, true, true), [Item, Item]);
+    assert_eq!(macos_writer_plan(0, false, false, true, true), [Item]);
+}
+
+#[test]
 fn drag_image_frames_start_over_the_element_or_under_the_pointer() {
     let rect = [20.0, 40.0, 200.0, 32.0];
     let press = (50.0, 60.0);
