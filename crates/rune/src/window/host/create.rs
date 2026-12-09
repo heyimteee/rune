@@ -220,6 +220,17 @@ impl Host {
                 Err(back) => back,
             }
         } else { (window, a11y) };
+        // Lazy GPU (`App::lazy_gpu`): a hidden opt-in window keeps its native window and OS
+        // hooks but makes no device, swapchain or pipelines until its first show or prewarm.
+        if self.lazy_gpu.should_defer(visible, launcher, self.gpu.is_some()) {
+            #[cfg(target_os = "macos")]
+            let parts = (panel, drop_target);
+            #[cfg(target_os = "windows")]
+            let parts = (frame, cloak, a11y_start);
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            let parts = ();
+            return self.create_deferred_gpu(event_loop, window, a11y, parts, built);
+        }
         crate::marks::mark("gpu.begin");
         let phys = window.inner_size();
         let srgb_blend = self.app.rt().srgb_blend();
@@ -431,6 +442,7 @@ impl Host {
         let target_format = if srgb_blend { config.format.remove_srgb_suffix() } else { config.format };
         self.terminal_loss.attach_gpu(&gpu);
         self.gpu = Some((gpu, renderer));
+        self.lazy_gpu.step(super::lazy_gpu::LazyGpuEvent::Initialized);
         let (gpu, renderer) = self.gpu.as_mut().unwrap();
         rebuild_renderer_core(&gpu.device, renderer, target_format, self.app.rt_mut());
         #[cfg(target_os = "macos")]
@@ -798,6 +810,7 @@ impl Host {
         *self.gpu_pool.borrow_mut() = Arc::downgrade(&gpu);
         crate::render::surface_gpu(&gpu);
         self.gpu = Some((gpu, renderer));
+        self.lazy_gpu.step(super::lazy_gpu::LazyGpuEvent::Initialized);
         self.sync_window_backdrop(true);
         Ok(())
     }

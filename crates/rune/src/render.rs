@@ -116,6 +116,7 @@ pub(crate) use warmup::{warm_gpu_made, warm_gpu_then};
 
 pub use backdrop_blur::MAX_BACKDROP_BLURS;
 pub use device::Gpu;
+pub(crate) use device::{lazy_gpu_app, note_lazy_gpu_app};
 pub use device::prewarm_gpu;
 pub use device::prewarm_gpu_on;
 pub use device::set_gpu_memory_policy;

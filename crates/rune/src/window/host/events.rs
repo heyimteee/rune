@@ -7,6 +7,7 @@ use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Theme, Window, WindowId};
 
+use super::lazy_gpu::LazyGpuEvent;
 use super::stepping::FrameMove;
 use super::{Host, WindowApp};
 use crate::app::Shared;
@@ -239,6 +240,7 @@ impl Host {
             WakeEvent::GpuReady(_) => self.gpu_ready(),
             #[cfg(not(any(target_os = "windows", target_os = "linux")))]
             WakeEvent::GpuReady(_) => {}
+            WakeEvent::PrewarmGpu(_) => self.prewarm_lazy_gpu(),
             #[cfg(target_os = "windows")]
             WakeEvent::ResizeSync(_) => self.handle_resize_sync_wake(),
             #[cfg(not(target_os = "windows"))]
@@ -442,6 +444,7 @@ impl Host {
                 }
             }
             WindowEvent::Resized(size) => {
+                self.lazy_gpu.step(LazyGpuEvent::Resized { size: (size.width, size.height) });
                 sync_chrome_core(app.rt_mut(), l, chrome, titlebar);
                 record_reopen(&mut self.reopen, l, app.rt().host.fit_height());
                 #[cfg(target_os = "windows")]
@@ -522,6 +525,7 @@ impl Host {
                 }
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.lazy_gpu.step(LazyGpuEvent::ScaleChanged { scale: scale_factor as f32 });
                 #[cfg(target_os = "macos")]
                 if let Some(shadow) = &l.native.shadow { shadow.redraw(); }
                 let scale = scale_factor as f32;

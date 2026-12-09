@@ -213,6 +213,9 @@ pub(crate) enum WakeEvent {
     /// Windows: the GPU a CPU-drawn window was waiting for is made, or failed (`cpu_frame`).
     #[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(dead_code))]
     GpuReady(usize),
+    /// `WindowHandle::prewarm_gpu`: make a lazy window's deferred GPU device now.
+    #[cfg(not(target_arch = "wasm32"))]
+    PrewarmGpu(usize),
     /// Windows: `WM_EXITSIZEMOVE` arrived on a window using `RUNE_RESIZE_SYNC` (`resize_sync`).
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     ResizeSync(usize),
@@ -527,6 +530,11 @@ impl ApplicationHandler<WakeEvent> for Windows {
             let displays = displays::collect(event_loop);
             let specs = crate::windows::flatten(factory(&displays));
             crate::windows::validate(&specs).expect("window keys");
+            // A launch whose windows all deferred their GPU (`App::lazy_gpu`) made no device
+            // beside AppKit's start; any eager window starts the usual prewarm now.
+            if specs.iter().any(|spec| !spec.defers_gpu_at_create()) {
+                crate::render::prewarm_gpu();
+            }
             let trace_window = this.args.window.clone().or_else(|| specs.first().map(|s| s.key().to_owned()));
             let mut overlays = Vec::new();
             let mut on_display_close = Vec::new();
@@ -569,7 +577,7 @@ impl ApplicationHandler<WakeEvent> for Windows {
             let slot = match &event {
                 WakeEvent::DisplayTick(i) | WakeEvent::App(i) | WakeEvent::Live(i) | WakeEvent::Window(i, _) | WakeEvent::Focus(i)
                     | WakeEvent::Position(i, _) | WakeEvent::Level(i, _) | WakeEvent::ExcludeFromCapture(i, _) | WakeEvent::ColorScheme(i, _) | WakeEvent::WindowBackdrop(i, _) | WakeEvent::Place(i, _) | WakeEvent::Frame(i, _)
-                    | WakeEvent::A11y(i) | WakeEvent::FrameSlot(i) | WakeEvent::GpuReady(i) | WakeEvent::ResizeSync(i) => *i,
+                    | WakeEvent::A11y(i) | WakeEvent::FrameSlot(i) | WakeEvent::GpuReady(i) | WakeEvent::PrewarmGpu(i) | WakeEvent::ResizeSync(i) => *i,
                 WakeEvent::Reopen => {
                     this.reopen(event_loop);
                     this.cleanup(event_loop);

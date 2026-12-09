@@ -26,6 +26,7 @@ pub(in crate::window) mod create;
 pub(in crate::window) mod draw;
 pub(in crate::window) mod events;
 pub(in crate::window) mod gpu_loss;
+pub(in crate::window) mod lazy_gpu;
 pub(in crate::window) mod lifecycle;
 pub(in crate::window) mod render;
 pub(in crate::window) mod shell_requests;
@@ -102,6 +103,9 @@ pub(in crate::window) struct Host {
     /// Its place among the windows receiving links (`App::on_open_url`) and files (`App::on_open_files`).
     pub(in crate::window) _incoming: crate::open_url::incoming::Listeners,
     pub(in crate::window) release_gpu: bool,
+    /// `App::lazy_gpu`: whether this window's GPU device is made at creation or deferred
+    /// until its first show or prewarm (`lazy_gpu::LazyGpu`).
+    pub(in crate::window) lazy_gpu: lazy_gpu::LazyGpu,
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     pub(in crate::window) cpu_first: crate::CpuFirst,
     #[cfg(target_os = "windows")]
@@ -240,6 +244,7 @@ struct HostInit {
     args: Args,
     keep_running: bool,
     release_gpu: bool,
+    lazy_gpu: bool,
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     cpu_first: crate::CpuFirst,
     #[cfg(target_os = "windows")]
@@ -302,6 +307,7 @@ impl Host {
         let (open, keep_running, release_gpu, prewarm_effects, fit_height, float_on_open) = (
             app.open, app.keep_running, app.release_gpu, app.prewarm_effects, app.fit_content_height, app.float_on_open,
         );
+        let lazy_gpu = app.lazy_gpu;
         let (open_inactive, open_as, chrome, titlebar) = (app.open_inactive, app.open_as, app.chrome, app.titlebar);
         let (on_close_request, on_quit_request, on_close, on_rest, on_reopen, on_quit, turn_scope) = (
             app.on_close_request, app.on_quit_request, app.on_close, app.on_rest, app.on_reopen, app.on_quit, app.turn_scope,
@@ -352,6 +358,7 @@ impl Host {
             args,
             keep_running,
             release_gpu,
+            lazy_gpu,
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             cpu_first,
             #[cfg(target_os = "windows")]
@@ -406,6 +413,7 @@ impl Host {
             mut args,
             keep_running,
             release_gpu,
+            lazy_gpu,
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             cpu_first,
             #[cfg(target_os = "windows")]
@@ -537,6 +545,7 @@ impl Host {
             turn: any_host::Turn::Between,
             _incoming: incoming,
             release_gpu,
+            lazy_gpu: lazy_gpu::LazyGpu::new(lazy_gpu),
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             cpu_first,
             #[cfg(target_os = "windows")]

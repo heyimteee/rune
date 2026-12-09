@@ -412,6 +412,15 @@ impl Host {
     /// Brings the window on screen (`Reveal`); a window closed for good stays closed.
     pub(in crate::window) fn reveal(&mut self, event_loop: &ActiveEventLoop, reveal: Reveal, mut token: Option<String>) {
         if self.life.finished() || self.poll_gpu_loss() { return; }
+        // A lazy window makes its deferred device before it is ordered in, so the frame
+        // AppKit commits is its first drawn one. A minimised window stays as it is.
+        if self.lazy_gpu.is_deferred() && self.win.is_some() {
+            let minimized = match self.found() {
+                Found::Hidden { minimized } | Found::Shown { minimized, .. } => minimized,
+                Found::Missing => false,
+            };
+            if !minimized { self.ensure_lazy_gpu(); }
+        }
         let mut built = false;
         for effect in reveal.effects(self.found()) {
             match effect {
@@ -454,6 +463,7 @@ impl Host {
                 RevealEffect::Shown { live } => {
                     self.life.show();
                     self.app.set_live_visible(live);
+                    self.lazy_gpu.step(super::lazy_gpu::LazyGpuEvent::Visibility(live));
                 }
                 RevealEffect::CancelTimerFrame => self.app.rt_mut().cancel_timer_frame(),
                 RevealEffect::Number => if let Some(w) = &self.win {
@@ -927,6 +937,7 @@ impl Host {
     /// whose surface can't be replaced does the same before `wind_down`
     /// (`Host::replace_lost_surface`).
     pub(in crate::window) fn stop_showing(&mut self) {
+        self.lazy_gpu.step(super::lazy_gpu::LazyGpuEvent::Visibility(false));
         self.life.hide(crate::platform::reopen::stamp);
         self.app.rt_mut().minimize_step(MinimizeEvent::Lost);
         self.land_frame();
@@ -972,6 +983,11 @@ impl Host {
     /// that releases its GPU when closed. The next `open` makes a window, a device and a surface
     /// (an app that sees `AppHandle::window_error` and the window gone can ask for one).
     pub(in crate::window) fn release(&mut self) {
+        // A deferred window never made a device: releasing it is a clean no-op, keeping
+        // its native window and remembered geometry for the prewarm or show that makes one.
+        if self.lazy_gpu.step(super::lazy_gpu::LazyGpuEvent::Release) == super::lazy_gpu::LazyGpuEffect::None {
+            return;
+        }
         #[cfg(target_os = "windows")]
         self.on_resize_sync_event(crate::window::win32::resize_sync::Event::Destroy);
         #[cfg(all(target_os = "windows", feature = "windows-system-material"))]
