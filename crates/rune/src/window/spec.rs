@@ -883,6 +883,18 @@ impl<S: 'static> WindowSpec<S> {
         tab_visits_controls(on: bool);
         /// Release this window's GPU device and renderer when it closes, like `App::release_gpu_when_closed`.
         release_gpu_when_closed();
+        /// Start this window hidden with no GPU device until its first show or prewarm, like
+        /// `App::lazy_gpu`.
+        ///
+        /// ```no_run
+        /// use rune::{AppSpec, WindowOptions, WindowSpec, el};
+        ///
+        /// let spec = WindowSpec::new("hud", AppSpec::new("Hud", (320.0, 200.0), || (), |_, _| el()))
+        ///     .options(WindowOptions { visible: false, ..Default::default() })
+        ///     .lazy_gpu(true);
+        /// let _ = spec;
+        /// ```
+        lazy_gpu(enabled: bool);
         /// Sets how this window responds to GPU device loss or uncaptured errors, like
         /// [`App::gpu_loss_policy`].
         ///
@@ -1197,6 +1209,10 @@ pub struct AnyWindowSpec(Box<dyn ErasedWindow>);
 impl AnyWindowSpec {
     pub fn key(&self) -> &str { self.0.key() }
 
+    /// Whether this window starts hidden with its GPU deferred (`App::lazy_gpu`), so it
+    /// makes no device at launch and the loop's automatic prewarm is only for others.
+    pub(crate) fn defers_gpu_at_create(&self) -> bool { self.0.defers_gpu_at_create() }
+
     /// A window `App::window` added: it closes by hiding and never keeps the loop running alone.
     pub(crate) fn secondary<T: 'static>(mut spec: WindowSpec<T>, handle: crate::WindowHandle) -> Self {
         spec.app.keep_running = true;
@@ -1225,6 +1241,7 @@ impl<S: 'static> From<WindowSpec<S>> for AnyWindowSpec {
 
 trait ErasedWindow {
     fn key(&self) -> &str;
+    fn defers_gpu_at_create(&self) -> bool;
     fn take_windows(&mut self) -> Vec<AnyWindowSpec>;
     fn resolve_args(&mut self, inherited: crate::tooling::Args) -> crate::tooling::Args;
     fn headless(self: Box<Self>, args: crate::tooling::Args, scale: f32) -> Result<(), crate::tooling::StartError>;
@@ -1241,6 +1258,9 @@ struct Erased<S: 'static> {
 
 impl<S: 'static> ErasedWindow for Erased<S> {
     fn key(&self) -> &str { &self.spec.key }
+    fn defers_gpu_at_create(&self) -> bool {
+        self.spec.app.lazy_gpu && !self.spec.options.visible && !self.spec.app.macos_window.launcher
+    }
     fn take_windows(&mut self) -> Vec<AnyWindowSpec> { std::mem::take(&mut self.spec.app.windows) }
     fn resolve_args(&mut self, inherited: crate::tooling::Args) -> crate::tooling::Args { self.spec.app.resolve_args(inherited) }
     // A trait object's methods are all linked with it: without the `tooling` feature these

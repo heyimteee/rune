@@ -726,6 +726,19 @@ fn invalidate_prewarm_for_policy() {
     prewarm::discard();
 }
 
+/// Whether any app in this process opted into `App::lazy_gpu`: the event loop then leaves
+/// its automatic launch prewarm off (an eager sibling window starts it again once the
+/// factory's windows are known), so a hidden lazy launch makes no GPU device at all.
+static LAZY_GPU_APP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn note_lazy_gpu_app(enabled: bool) {
+    LAZY_GPU_APP.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn lazy_gpu_app() -> bool {
+    LAZY_GPU_APP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Drops what `prewarm_gpu` made if no window took it.
 pub(crate) fn discard_prewarm() {
     #[cfg(not(test))]

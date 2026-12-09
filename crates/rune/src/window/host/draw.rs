@@ -269,6 +269,13 @@ impl FrameHost for WindowFrame<'_> {
         // A missed frame's retry, or the timer pacing unpaced motion: input waits for it, and
         // `new_events` runs due timers meanwhile.
         if !self.resizing && l.backing_off(crate::time::now()) { return Gate::Skip; }
+        // A lazy window (`App::lazy_gpu`) makes its deferred device at its first present,
+        // through the same re-acquire a lost surface takes. A failure waits out a backoff
+        // and retries at the next present instead of counting as a lost device.
+        if self.host.lazy_gpu.is_deferred() && !self.host.ensure_lazy_gpu() {
+            self.host.missed_frame(Missed::Unconfigured, false);
+            return Gate::Skip;
+        }
         // A device that died (a driver reset, a GPU removed, a resume from Modern Standby) and a
         // surface that refused its configuration can draw nothing: the window makes both again
         // before this frame, or waits out a retry of its own (`SurfaceRetries`) and then gives

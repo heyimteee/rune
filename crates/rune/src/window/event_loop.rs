@@ -132,8 +132,11 @@ fn run_configured(factory: Factory, args: Args, accessory: bool) -> Result<(), S
     // before the loop runs), and what AppKit would otherwise wait for on this thread.
     #[cfg(target_os = "macos")]
     let beside = crate::platform::macos::launch::begin(!inactive).inspect_err(|_| crate::render::discard_prewarm())?;
-    // While AppKit starts up.
-    crate::render::prewarm_gpu();
+    // While AppKit starts up. An app that opted into lazy GPU windows (`App::lazy_gpu`)
+    // starts no device here; `resumed` starts one again if any window is eager.
+    if !crate::render::lazy_gpu_app() {
+        crate::render::prewarm_gpu();
+    }
     #[allow(unused_mut)]
     let mut builder = EventLoop::<WakeEvent>::with_user_event();
     #[cfg(target_os = "macos")]

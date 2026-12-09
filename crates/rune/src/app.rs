@@ -118,6 +118,7 @@ pub struct App<S: 'static> {
     argv: Option<Vec<String>>,
     pub(crate) open: bool,
     pub(crate) release_gpu: bool,
+    pub(crate) lazy_gpu: bool,
     pub(crate) cpu_first: crate::CpuFirst,
     pub(crate) resize_sync: crate::ResizeSync,
     pub(crate) gpu_loss_policy: crate::GpuLossPolicy,
@@ -205,6 +206,7 @@ impl<S: 'static> App<S> {
             argv: None,
             open: true,
             release_gpu: false,
+            lazy_gpu: false,
             cpu_first: crate::CpuFirst::Auto,
             resize_sync: crate::ResizeSync::Auto,
             gpu_loss_policy: crate::GpuLossPolicy::Recover,
@@ -752,6 +754,30 @@ impl<S: 'static> App<S> {
     /// recreates them, which costs a device creation.
     pub fn release_gpu_when_closed(mut self) -> Self {
         self.release_gpu = true;
+        self
+    }
+
+    /// Starts this window with no GPU device when it starts hidden, for an app that opens
+    /// hidden and shows later (a menu-bar utility, a dormant HUD): the native window and its
+    /// OS hooks are made at launch, but no device, queue, swapchain or shader pipelines until
+    /// the first show or an explicit [`WindowHandle::prewarm_gpu`](crate::WindowHandle::prewarm_gpu).
+    /// A window that starts visible, a launcher, and every window without this call are
+    /// unaffected. Resizes, scale changes and visibility before the first init are remembered
+    /// and applied when the device is made, through the same re-acquire path a released or
+    /// lost device takes; releasing a GPU that was never made does nothing.
+    ///
+    /// ```no_run
+    /// use rune::{App, AppSpec, WindowOptions, el};
+    ///
+    /// let opts = WindowOptions { visible: false, ..Default::default() };
+    /// App::new(AppSpec::new("Hud", (320.0, 200.0), || (), |_, _| el()))
+    ///     .window_options(opts)
+    ///     .lazy_gpu(true)
+    ///     .run();
+    /// ```
+    pub fn lazy_gpu(mut self, enabled: bool) -> Self {
+        self.lazy_gpu = enabled;
+        crate::render::note_lazy_gpu_app(enabled);
         self
     }
 

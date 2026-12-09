@@ -294,6 +294,14 @@ impl WindowHandle {
     /// A default close destroys its host; use App::keep_running to reopen.
     /// Windows added with `App::window` always reopen. Requests made before the loop runs
     /// apply once the window's host starts.
+    /// Makes this window's GPU device now if it deferred it (`App::lazy_gpu`), so its first
+    /// show draws at once instead of making the device then. A window that already has its
+    /// device, or never deferred one, does nothing. Safe to call from any thread; a request
+    /// made before the window starts applies once it does.
+    pub fn prewarm_gpu(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.send(WakeEvent::PrewarmGpu);
+    }
     pub fn open(&self) { self.send(|slot| WakeEvent::Window(slot, WindowRequest::Open(None))); }
     pub fn close(&self) { self.send(|slot| WakeEvent::Window(slot, WindowRequest::Close)); }
     /// Borrow a raw native handle while alive. Platform thread restrictions still apply;
